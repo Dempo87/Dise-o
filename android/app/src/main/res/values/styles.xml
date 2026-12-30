@@ -1,0 +1,4 @@
+<resources>
+    <color name="fondo">#E9E3F7</color><color name="amarillo">#FFC81E</color>
+    <style name="Tema" parent="android:Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/fondo</item><item name="android:windowFullscreen">true</item></style>
+</resources>

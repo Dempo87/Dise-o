@@ -1,0 +1,66 @@
+{
+  "name": "camalapiz",
+  "productName": "Camalapiz",
+  "version": "1.0.0",
+  "description": "Estudio de dibujo para niños de 4 a 10 años",
+  "author": "Dempo Studio87",
+  "main": "principal.cjs",
+  "scripts": {
+    "guardian": "cd guardian && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags \"-s -w -H=windowsgui\" -o ../guardian.exe .",
+    "copiar": "node -e \"const f=require('fs');f.rmSync('app',{recursive:true,force:true});f.cpSync('../app','app',{recursive:true})\"",
+    "start": "npm run copiar && electron .",
+    "windows": "npm run guardian && npm run copiar && electron-builder --win && makensis -V2 instalador.nsi",
+    "linux": "npm run copiar && electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "^26.0.0",
+    "resedit": "^3.1.1"
+  },
+  "build": {
+    "appId": "com.dempostudio87.camalapiz",
+    "productName": "Camalapiz",
+    "directories": {
+      "output": "../dist/escritorio"
+    },
+    "files": [
+      "principal.cjs",
+      "puente.cjs",
+      "icono.png",
+      "app/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "guardian.exe",
+        "to": "guardian.exe"
+      }
+    ],
+    "electronLanguages": [
+      "es",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        "dir"
+      ],
+      "icon": "icono.ico",
+      "signAndEditExecutable": false
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Education",
+      "icon": "icono.png",
+      "artifactName": "Camalapiz-${version}.AppImage"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.education"
+    },
+    "afterPack": "./tras-empaquetar.cjs",
+    "publish": null
+  }
+}

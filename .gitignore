@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+.gradle/
+local.properties
+*.jks
+*.keystore
+android/firma.properties
+android/app/src/main/assets/
+pruebas/capturas/
+escritorio/app/
+escritorio/guardian.exe

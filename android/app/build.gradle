@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' }
+// La clave de firma vive fuera del repositorio: android/firma.properties (archivo, clave, alias)
+def firma = new Properties(); def ff = rootProject.file('firma.properties'); if (ff.exists()) ff.withInputStream { firma.load(it) }
+android {
+    namespace 'com.dempostudio87.camalapiz'
+    compileSdk 35
+    defaultConfig { applicationId 'com.dempostudio87.camalapiz'; minSdk 24; targetSdk 35; versionCode 1; versionName '1.0.0' }
+    signingConfigs { if (ff.exists()) propia { storeFile file(firma.archivo); storePassword firma.clave; keyAlias firma.alias; keyPassword firma.clave } }
+    buildTypes { release { minifyEnabled false; if (ff.exists()) signingConfig signingConfigs.propia } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+// La aplicación web es la misma que en el ordenador: se copia desde ../app en cada compilación.
+tasks.register('copiarApp', Sync) { from rootProject.file('../app'); into 'src/main/assets/app' }
+tasks.named('preBuild') { dependsOn 'copiarApp' }
