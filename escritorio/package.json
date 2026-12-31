@@ -1,7 +1,7 @@
 {
   "name": "camalapiz",
   "productName": "Camalapiz",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Estudio de dibujo para niños de 4 a 10 años",
   "author": "Dempo Studio87",
   "main": "principal.cjs",

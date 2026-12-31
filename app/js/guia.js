@@ -54,8 +54,8 @@ function pintado(){const E=window.__estudio,M=E.motor,k=80,c=canvas(k,Math.round
 const enPintura=()=>[pintado()],sobrePintura=()=>{const[a,b]=pintado();return[...Array(14)].map((_,i)=>[Math.max(.05,Math.min(.95,a-.14+i/13*.28)),b])};
 const cuenta=k=>()=>window.__estudio.motor.cuenta[k],mas=k=>b=>window.__estudio.motor.cuenta[k]>b;
 const papel=(t,o={})=>({en:'.lienzo',t,lienzo:true,ruta:CURVA,antes:cuenta('trazos'),ok:mas('trazos'),...o});
-const pasos0=()=>window.__estudio.motor.pasos.length;
-const toque=(t,o={})=>papel(t,{ruta:null,antes:()=>window.__estudio.motor.pos,ok:b=>window.__estudio.motor.pos>b,...o});
+const pasos0=()=>window.__estudio.motor.hechos;
+const toque=(t,o={})=>papel(t,{ruta:null,antes:pasos0,ok:b=>pasos0()>b,...o});
 const abreColores={si:()=>!visible($('.tiras .tinta'))&&!visible($('.panel .tinta')),en:'.opciones .solochico',t:'Toca la paleta.'};
 const color=(t,c)=>({en:()=>$$('.tiras .tinta,.panel .tinta').filter(visible).find(b=>b.getAttribute('aria-label')==='Color '+c)||$$('.tiras .tinta,.panel .tinta').find(visible),t});
 export const GUIAS={

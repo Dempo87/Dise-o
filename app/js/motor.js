@@ -1,9 +1,26 @@
 // Motor de dibujo: capas, trazos, relleno, formas, selección, filtros y deshacer/rehacer.
 import {canvas,clamp,hex2rgb,hsv2hex,rnd,svgImg,loadImg,cBlob} from './util.js';
 import {PINCELES,estrella,corazon} from './pinceles.js';
-const MAX_PASOS=80,MAX_CAPAS=12;
-// Memoria máxima para deshacer: 96 MB en equipos modestos y 256 MB en el resto. Siempre quedan al menos 8 pasos.
+const MAX_CAPAS=12;
+/* Deshacer no tiene un número máximo de pasos: solo un tope de memoria (96 MB en equipos modestos y Android, 256 MB en el resto).
+   Los pasos recientes se guardan como imagen; los demás se comprimen: solo los puntos que cambiaron, y los iguales seguidos cuentan como uno. */
 const TOPE=(navigator.deviceMemory||4)<4||window.Android?96e6:256e6,MIN_PASOS=8;
+const RECIENTES=4;
+function aprieta(v,n){const o=new Uint32Array(n+(n>>3)+8);let k=0,i=0;while(i<n){let j=i+1;while(j<n&&v[j]===v[i])j++;if(j-i>2){o[k++]=(j-i)|0x80000000;o[k++]=v[i];i=j}else{const h=k++;let c=0;while(i<n&&c<1e6&&!(i+2<n&&v[i]===v[i+1]&&v[i]===v[i+2])){o[k++]=v[i++];c++}o[h]=c}}return o.slice(0,k)}
+function suelta(o,n){const v=new Uint32Array(n);let i=0,k=0;while(k<o.length){const h=o[k++];if(h&0x80000000){const c=h&0x7fffffff;v.fill(o[k++],i,i+c);i+=c}else{v.set(o.subarray(k,k+h),i);i+=h;k+=h}}return v}
+const puntos32=c=>new Uint32Array(c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height).data.buffer);
+// Paso de una zona de la capa: de «antes» a «después»
+class Zona{
+  constructor(capa,r,a,d){Object.assign(this,{capa,r,a,d,b:r.w*r.h*8})}
+  comprime(){if(!this.a)return;const A=puntos32(this.a),D=puntos32(this.d),N=A.length,s=[];let n=0,i=0;const va=new Uint32Array(N),vd=new Uint32Array(N);while(i<N){const q=i;while(i<N&&A[i]===D[i])i++;if(i>=N)break;const p=i;while(i<N&&A[i]!==D[i]){va[n]=A[i];vd[n++]=D[i++]}s.push(p-q,i-p)}
+    this.s=Uint32Array.from(s);this.n=n;this.va=aprieta(va,n);this.vd=aprieta(vd,n);this.a=this.d=null;this.b=(this.s.length+this.va.length+this.vd.length)*4+200}
+  pon(x,i,v){const r=this.r;if(i){x.clearRect(r.x,r.y,r.w,r.h);x.drawImage(i,r.x,r.y);return}
+    // primero se borran justo los puntos que cambiaron y después se ponen los buenos
+    const c=canvas(r.w,r.h),m=canvas(r.w,r.h),I=new ImageData(r.w,r.h),K=new ImageData(r.w,r.h),p=new Uint32Array(I.data.buffer),q=new Uint32Array(K.data.buffer),w=suelta(v,this.n);let o=0,k=0;for(let j=0;j<this.s.length;j+=2){o+=this.s[j];const l=this.s[j+1];p.set(w.subarray(k,k+l),o);q.fill(0xff000000,o,o+l);o+=l;k+=l}
+    c.getContext('2d').putImageData(I,0,0);m.getContext('2d').putImageData(K,0,0);x.save();x.globalCompositeOperation='destination-out';x.drawImage(m,r.x,r.y);x.globalCompositeOperation='source-over';x.drawImage(c,r.x,r.y);x.restore()}
+  un(){this.pon(this.capa.c.getContext('2d'),this.a,this.va)}
+  re(){this.pon(this.capa.c.getContext('2d'),this.d,this.vd)}
+}
 export const FORMAS={linea:'line-segment',flecha:'arrow-right',rect:'rectangle',redondo:'square',elipse:'circle',triangulo:'triangle',rombo:'diamond',pentagono:'pentagon',hexagono:'hexagon',estrella:'star',corazon:'heart',nube:'cloud',bocadillo:'chat-circle',flor:'flower',luna:'moon',rayo:'lightning',cruz:'plus',gota:'drop',casa:'house',hoja:'leaf',engranaje:'gear',corona:'crown-simple'};
 export function trazaForma(x,t,a,b){
   const X=Math.min(a.x,b.x),Y=Math.min(a.y,b.y),w=Math.abs(b.x-a.x),h=Math.abs(b.y-a.y),cx=X+w/2,cy=Y+h/2;
@@ -35,7 +52,7 @@ export function trazaForma(x,t,a,b){
 export class Motor{
   constructor(w=1600,h=1000){
     this.w=w;this.h=h;this.capas=[];this.act=0;this.plantilla=null;this.fondo='#ffffff';
-    this.pasos=[];this.pos=0;this.buf=canvas(w,h);this.bx=this.buf.getContext('2d');this.tmp=canvas(w,h);this.sel=null;this.flot=null;
+    this.pasos=[];this.pos=0;this.hechos=0;this.buf=canvas(w,h);this.bx=this.buf.getContext('2d');this.tmp=canvas(w,h);this.sel=null;this.flot=null;
     this.pincel='rotu';this.tam=16;this.opac=1;this.color='#e0447c';this.pulso=.35;this.sim='no';this.ejes=8;this.trazo=null;
     this.oyentes={};this.cuenta={trazos:0,colores:new Set(),pinceles:new Set(),rellenos:0,formas:0,textos:0,pegatinas:0,capas:1,filtros:0,sim:0,deshacer:0,mover:0,degradados:0};
     this.nuevaCapa(true)}
@@ -46,7 +63,11 @@ export class Motor{
   crearCapa(n){return{id:rnd()+'',n,c:canvas(this.w,this.h),ver:true,op:1,mez:'source-over',bloq:false}}
 
   /* --- Historia --- */
-  paso(p){this.pasos.length=this.pos;this.pasos.push(p);let b=this.pasos.reduce((s,q)=>s+(q.b||0),0);while(this.pasos.length>MAX_PASOS||b>TOPE&&this.pasos.length>MIN_PASOS)b-=this.pasos.shift().b||0;this.pos=this.pasos.length;this.cambio();this.emit('historia')}
+  paso(p){this.pasos.length=this.pos;this.pasos.push(p);this.hechos++;const P=this.pasos,peso=()=>P.reduce((s,q)=>s+(q.b||0),0);let b=peso();
+    if(b>TOPE){for(const q of P.slice(0,-1))q.comprime?.();b=peso()} // antes de olvidar nada, se comprime todo
+    let n=0;while(b>TOPE&&P.length-n>MIN_PASOS)b-=P[n++].b||0;if(n)P.splice(0,n);this.ahorra();this.pos=this.pasos.length;this.cambio();this.emit('historia')}
+  // Comprime los pasos viejos de uno en uno, en los ratos en que no se está dibujando
+  ahorra(){if(this._ah)return;const q=this.pasos.slice(0,-RECIENTES).find(q=>q.a);if(!q)return;this._ah=setTimeout(()=>{this._ah=0;if(!this.trazo&&!this.ret&&!this._f)q.comprime();this.ahorra()},250)}
   deshacer(){if(this.ret)this.retoqueFin();if(this.trazo){this.cancelar();return true}if(this.flot){this.cancelarFlot();return true}if(!this.pos)return false;this.pasos[--this.pos].un();this.cuenta.deshacer++;this.cambio();this.emit('historia');this.emit('capas');return true}
   rehacer(){if(this.trazo||this.ret||this.flot||this.pos>=this.pasos.length)return false;this.pasos[this.pos++].re();this.cambio();this.emit('historia');this.emit('capas');return true}
   copia(c,r){const o=canvas(r.w,r.h);o.getContext('2d').drawImage(c,r.x,r.y,r.w,r.h,0,0,r.w,r.h);return o}
@@ -54,7 +75,7 @@ export class Motor{
   editar(r,f,capa=this.capa){
     r=this.recorta(r||{x:0,y:0,w:this.w,h:this.h});if(!r)return;
     const x=capa.c.getContext('2d'),a=this.copia(capa.c,r);f(x,r);const d=this.copia(capa.c,r);this.pasoZona(capa,r,a,d)}
-  pasoZona(capa,r,a,d){const pon=i=>()=>{const x=capa.c.getContext('2d');x.clearRect(r.x,r.y,r.w,r.h);x.drawImage(i,r.x,r.y)};this.paso({un:pon(a),re:pon(d),b:r.w*r.h*8})}
+  pasoZona(capa,r,a,d){this.paso(new Zona(capa,r,a,d))}
   recorta(r){const x=clamp(Math.floor(r.x),0,this.w),y=clamp(Math.floor(r.y),0,this.h),X=clamp(Math.ceil(r.x+r.w),0,this.w),Y=clamp(Math.ceil(r.y+r.h),0,this.h);return X>x&&Y>y?{x,y,w:X-x,h:Y-y}:null}
 
   /* --- Capas --- */

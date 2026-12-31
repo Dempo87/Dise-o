@@ -3,7 +3,7 @@
 Unicode true
 !include MUI2.nsh
 Name "Camalápiz"
-OutFile "..\dist\escritorio\Camalapiz-Instalador-1.1.0.exe"
+OutFile "..\dist\escritorio\Camalapiz-Instalador-1.1.1.exe"
 InstallDir "$LOCALAPPDATA\Programs\Camalapiz"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -24,7 +24,7 @@ Section
   CreateShortcut "$DESKTOP\Camalápiz.lnk" "$INSTDIR\Camalapiz.exe"
   CreateShortcut "$SMPROGRAMS\Camalápiz.lnk" "$INSTDIR\Camalapiz.exe"
   WriteRegStr HKCU "${REG}" "DisplayName" "Camalápiz"
-  WriteRegStr HKCU "${REG}" "DisplayVersion" "1.1.0"
+  WriteRegStr HKCU "${REG}" "DisplayVersion" "1.1.1"
   WriteRegStr HKCU "${REG}" "Publisher" "Dempo Studio87"
   WriteRegStr HKCU "${REG}" "DisplayIcon" "$INSTDIR\Camalapiz.exe"
   WriteRegStr HKCU "${REG}" "UninstallString" '"$INSTDIR\Desinstalar.exe"'

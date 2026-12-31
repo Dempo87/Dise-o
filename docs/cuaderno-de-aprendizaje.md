@@ -35,6 +35,9 @@ Al recuperar una copia de seguridad se añade lo que falta y nunca se borra lo q
 ## 11. Probar como el usuario
 La guía para quien no lee la prueba un robot que solo copia la mano. Descubrió que la mano señalaba un sitio vacío en vez del dibujo del niño.
 
+## 12. Comprimir sin perder nada
+En vez de guardar dos fotos enteras por cada trazo, se apuntan solo los puntos que cambiaron, y «500 puntos rojos seguidos» ocupa como uno. Así se pasó de 80 pasos de deshacer a más de 1000.
+
 ## Repaso (tapa las respuestas)
 1. ¿Por qué el bote pintaba todo el dibujo? → La línea no llegaba al borde.
 2. ¿Qué archivo no debe subirse nunca? → La clave de firma (`.jks`).

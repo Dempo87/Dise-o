@@ -14,6 +14,7 @@ App de dibujo, curso y mecanografía para niños de 4 a 10 años (Dempo Studio87
 - Mundos y lecciones nuevos, siempre al final de su lista: el progreso se guarda por posición. El orden en pantalla va aparte (`ORDEN`).
 - Al abrir el estudio no puede haber esperas (`await`) entre mostrar los botones y terminar de prepararlo.
 - IndexedDB va por la versión 2 (`indice` con las miniaturas). Si cambia, migrar y probar con `pruebas/datos.cjs`.
+- Deshacer no tiene número máximo de pasos, solo tope de memoria (`TOPE` y `Zona.comprime` en `motor.js`). No volver a poner un número fijo.
 - Nada de datos fuera del dispositivo. El PIN se guarda cifrado (hash).
 - Zurdos: el botón derecho pasa a ser el principal; no quitar nunca esa opción.
 - Repositorio público: jamás subir `*.jks` ni `android/firma.properties`. Sin esa clave no se puede actualizar la app de Android.
