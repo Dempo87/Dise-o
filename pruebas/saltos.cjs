@@ -1,0 +1,28 @@
+// Regla de la casa: ningún objetivo a más de 3 toques. Se cuenta desde Inicio (o desde el papel) con clics de verdad; el PIN de los mayores no cuenta.
+const{iniciar}=require('./base.cjs');(async()=>{const T=await iniciar({edad:9}),{p,t}=T;console.log('TRES SALTOS');
+const casa=async()=>{await p.reload();await p.click('.persona >> nth=0');await p.waitForSelector('.casa')};const papel=async()=>{await casa();await p.click('.p1');await p.waitForSelector('.lienzo');await p.waitForTimeout(150)};
+const A=async(d,n,desde,pasos,fin)=>t(`${n} toque${n>1?'s':''}: ${d}`,async()=>{if(n>3)throw new Error('más de 3');await desde();if(pasos.length!==n)throw new Error('mal contado');for(const s of pasos){if(typeof s==='function')await s();else await p.locator(s).first().click()}await p.waitForSelector(fin)});
+const lz=()=>p.mouse.click(600,300);
+await A('dibujar',1,casa,['.p1'],'.lienzo');
+await A('colorear un dibujo',2,casa,['.p2','.carta'],'.lienzo');
+await A('colorear una sorpresa',2,casa,['.p2','.btn:has-text("Sorpresa")'],'.lienzo');
+await A('repasar en vez de colorear',2,casa,['.p2','.carta .otro'],'.lienzo');
+await A('un laberinto',3,casa,['.p2','.cats [data-c="laberintos"]','.carta'],'.lienzo');
+await A('seguir la aventura donde se quedó',2,casa,['.p3','.avisos .verde'],'.mision');
+await A('abrir una misión concreta',2,casa,['.p3','.parada:not([disabled])'],'.mision');
+await A('jugar a un juego de teclado',2,casa,['.p4','.btn:has-text("Topos")'],'.tierra');
+await A('una lección de teclado',2,casa,['.p4','.lec'],'.linea');
+await A('cambiar de mano o de ratón',2,casa,['.casa [aria-label="Mi ratón y mi mano"]','.modal >> text=Izquierda'],'.modal .on:has-text("Izquierda")');
+await A('cambiar de artista',2,casa,['.casa [aria-label="Cambiar de artista"]','.persona'],'.casa');
+await A('empezar otra hoja',1,papel,['.arriba [aria-label="Nuevo"]'],'.lienzo');
+await A('guardar',1,papel,['.arriba [aria-label="Guardar"]'],'.modal');
+await A('imprimir',2,papel,['.arriba [aria-label="Guardar"]','.modal .btn:has-text("Imprimir")'],'.lienzo');
+await A('poner una pegatina',3,papel,['.dock [data-h="pegatina"]','.velo .grandes button',lz],'.lienzo');
+await A('escribir un texto',2,papel,['.dock [data-h="texto"]',lz],'.velo textarea');
+await A('un efecto',3,papel,['.arriba [aria-label="Efectos"]','.modal .chips button','.modal .btn:has-text("Aplicar")'],'.lienzo');
+await A('dibujar en espejo',2,papel,['.arriba [aria-label="Espejo"]','.modal .chips button:nth-child(2)'],'.lienzo');
+await A('una capa nueva',2,papel,['.solapas >> text=Capas','.panel [aria-label="Nueva capa"]'],'.capa[data-i="1"]');
+await A('aprender a hacer algo',2,papel,['.arriba [aria-label="¿Cómo se hace?"]','.guia-c'],'.guia-caja');
+await A('volver a Inicio',1,papel,['.arriba [aria-label="Inicio"]'],'.casa');
+for(const[d,s]of[['cambiar el límite de tiempo','.ajuste select, .ajuste .chips button, .ajuste input'],['cambiar el PIN','.ajuste:has-text("PIN") .btn'],['editar un artista','.ajuste >> text=Editar'],['guardar una copia','.velo .btn:has-text("Guardar")']])await t('2 toques y PIN: '+d,async()=>{await casa();await p.click('.casa [aria-label="Mayores"]');await T.pin();await p.waitForSelector('.ajuste');return await p.locator(s).count()>0});
+await T.fin()})();

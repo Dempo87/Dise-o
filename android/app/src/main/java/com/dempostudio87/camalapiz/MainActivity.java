@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
             @Override public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> cb, FileChooserParams q) {
                 if (archivo != null) archivo.onReceiveValue(null);
                 archivo = cb; eligiendo = true; soltar();
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(imagenes(q.getAcceptTypes()) ? "image/*" : "*/*");
                 try { startActivityForResult(i, ELEGIR); } catch (Exception e) { archivo = null; eligiendo = false; cb.onReceiveValue(null); fijar(); }
                 return true;
             }
@@ -96,11 +96,12 @@ public class MainActivity extends Activity {
         ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
         if (am.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_NONE) try { startLockTask(); } catch (Exception ignorada) { }
     }
+    private static boolean imagenes(String[] t) { for (String s : t) if (s.startsWith("image/")) return true; return false; }
     private void soltar() { try { stopLockTask(); } catch (Exception ignorada) { } }
 
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) inmersiva(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); web.postDelayed(this::fijar, 900); }
-    @Override protected void onPause() { super.onPause(); if (voz != null) voz.stop(); web.onPause(); }
+    @Override protected void onPause() { super.onPause(); if (voz != null) voz.stop(); web.evaluateJavascript("window.__estudio&&__estudio.guardar()", null); web.onPause(); }
     @Override protected void onDestroy() { if (voz != null) voz.shutdown(); web.destroy(); super.onDestroy(); }
     @SuppressWarnings("deprecation") @Override public void onBackPressed() { web.evaluateJavascript("window.__atras&&__atras()", null); }
 
@@ -180,6 +181,22 @@ public class MainActivity extends Activity {
                 String s = r; runOnUiThread(() -> web.evaluateJavascript("window." + cb + "&&" + cb + "(" + JSONObject.quote(s) + ")", null));
             }).start();
         }
+        /* Copia de seguridad en Descargas, por trozos para no llenar la memoria */
+        private OutputStream copia;
+        @JavascriptInterface public boolean copiaAbrir(String nombre) {
+            String n = nombre.replaceAll("[^\\w.-]", "_");
+            try {
+                if (copia != null) copia.close();
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues(); v.put(MediaStore.Downloads.DISPLAY_NAME, n); v.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+                    Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v); if (u == null) return false;
+                    copia = getContentResolver().openOutputStream(u);
+                } else copia = new FileOutputStream(new File(getExternalFilesDir(null), n));
+                return copia != null;
+            } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public boolean copiaTrozo(String t) { try { copia.write(t.getBytes(java.nio.charset.StandardCharsets.UTF_8)); return true; } catch (Exception e) { return false; } }
+        @JavascriptInterface public String copiaCerrar() throws IOException { copia.close(); copia = null; return Build.VERSION.SDK_INT >= 29 ? "Descargas" : "la carpeta de Camalápiz"; }
         @JavascriptInterface public String guardar(String nombre, String datos) throws IOException {
             byte[] b = Base64.decode(datos.substring(datos.indexOf(',') + 1), Base64.DEFAULT); String n = nombre.replaceAll("[^\\w.-]", "_");
             if (Build.VERSION.SDK_INT >= 29) {

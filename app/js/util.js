@@ -36,13 +36,25 @@ export const lum=x=>{const[r,g,b]=hex2rgb(x);return(.299*r+.587*g+.114*b)/255};
 
 /* ---------- Datos ---------- */
 export const store={
-  get(k,d){try{const v=localStorage.getItem('cl:'+k);return v==null?d:JSON.parse(v)}catch{return d}},
-  set(k,v){try{localStorage.setItem('cl:'+k,JSON.stringify(v))}catch{}},
+  // Si lo guardado está dañado o es de otro tipo, se usa el valor por defecto en vez de fallar
+  get(k,d){try{const v=JSON.parse(localStorage.getItem('cl:'+k));if(v==null)return d;return d!=null&&(typeof v!==typeof d||Array.isArray(v)!==Array.isArray(d))?d:v}catch{return d}},
+  set(k,v){try{localStorage.setItem('cl:'+k,JSON.stringify(v));return true}catch{sinSitio();return false}},
   del(k){localStorage.removeItem('cl:'+k)}};
+let _av=0;export function sinSitio(){if(Date.now()-_av<60000)return;_av=Date.now();toast('Queda poco sitio para guardar. Avisa a un mayor.','question');say('Avisa a un mayor. Queda poco sitio para guardar.')}
 let _db;
-function db(){return _db||=new Promise((ok,no)=>{const r=indexedDB.open('camalapiz',1);r.onupgradeneeded=()=>{r.result.createObjectStore('arte',{keyPath:'id'});r.result.createObjectStore('plantillas',{keyPath:'id'})};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
-async function tx(s,m,f){const d=await db();return new Promise((ok,no)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>ok(q&&q.result);t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)})}
-export const dbPut=(s,v)=>tx(s,'readwrite',o=>o.put(v)),dbGet=(s,k)=>tx(s,'readonly',o=>o.get(k)),dbAll=s=>tx(s,'readonly',o=>o.getAll()),dbDel=(s,k)=>tx(s,'readwrite',o=>o.delete(k));
+// 'arte' tiene los dibujos enteros (pesan mucho); 'indice' solo su miniatura, para que la galería abra rápido.
+const ficha=a=>({id:a.id,perfil:a.perfil,f:a.f,mini:a.mini});
+function db(){return _db||=new Promise((ok,no)=>{const r=indexedDB.open('camalapiz',2);r.onupgradeneeded=e=>{const d=r.result;if(e.oldVersion<1){d.createObjectStore('arte',{keyPath:'id'});d.createObjectStore('plantillas',{keyPath:'id'})}
+    if(e.oldVersion<2){const ix=d.createObjectStore('indice',{keyPath:'id'});r.transaction.objectStore('arte').openCursor().onsuccess=q=>{const c=q.target.result;if(c){ix.put(ficha(c.value));c.continue()}}}};
+  r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();_db=null};ok(r.result)};r.onerror=()=>{_db=null;no(r.error)}})}
+async function tx(s,m,f,g){const d=await db(),n=[].concat(s);return new Promise((ok,no)=>{const t=d.transaction(n,m),q=f(t.objectStore(n[0]));g?.(t.objectStore(n[1]));t.oncomplete=()=>ok(q&&q.result);t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)})}
+// Un dibujo y su miniatura se guardan o se borran a la vez: o los dos, o ninguno.
+const par=(s,f,g)=>s==='arte'?tx(['arte','indice'],'readwrite',f,g):tx(s,'readwrite',f);
+export const dbPut=(s,v)=>par(s,o=>o.put(v),i=>i.put(ficha(v))),dbGet=(s,k)=>tx(s,'readonly',o=>o.get(k)),dbAll=s=>tx(s,'readonly',o=>o.getAll()),dbDel=(s,k)=>par(s,o=>o.delete(k),i=>i.delete(k)),dbClaves=s=>tx(s,'readonly',o=>o.getAllKeys());
+/* Papelera: lo que borra un niño se puede recuperar durante 30 días en la Zona de mayores */
+export const DIAS=30;
+export const alaPapelera=async(id,si=true)=>{const f=await dbGet('indice',id);if(!f)return;if(si)f.borrado=Date.now();else delete f.borrado;await dbPut('indice',f)};
+export async function limpiaPapelera(){for(const f of await dbAll('indice'))if(f.borrado&&Date.now()-f.borrado>DIAS*864e5)await dbDel('arte',f.id)}
 
 /* ---------- Perfil activo ---------- */
 export const app={perfil:null,color:'#e0447c',ajustes:{sonido:true,voz:true,musica:false}};
@@ -60,7 +72,7 @@ export function sfx(n){if(!app.ajustes.sonido)return;try{if(ac().state==='suspen
 export function say(t){
   if(!t)return;t=t.replace(/[«»*_]/g,'');say.last=t;if(!app.ajustes.voz)return;
   try{if(window.Android?.hablar)return window.Android.hablar(t);
-    speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='es-ES';const v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('es'));u.voice=v.find(v=>v.lang==='es-ES')||v[0]||null;u.rate=.95;u.pitch=1.1;speechSynthesis.speak(u)}catch{}}
+    speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='es-ES';const v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('es'));u.voice=v.find(v=>v.lang==='es-ES')||v[0]||null;u.rate=(app.perfil?.edad||6)<=5?.82:.95;u.pitch=1.1;speechSynthesis.speak(u)}catch{}}
 export function callar(){try{if(window.Android?.callar)window.Android.callar();else speechSynthesis.cancel()}catch{}}
 
 /* ---------- Sistema: Escritorio (Electron), Android o navegador ---------- */
@@ -69,21 +81,29 @@ export const sys={
   so:window.escritorio?.so||(window.Android?'android':'web'),
   async salir(){if(window.escritorio)return window.escritorio.salir();if(window.Android)return window.Android.salir();document.exitFullscreen?.().catch(()=>{});location.reload()},
   pantalla(){if(this.tipo==='web'&&!document.fullscreenElement)document.documentElement.requestFullscreen?.().catch(()=>{})},
-  raton(o){window.escritorio?.raton?.(o)},
+  // En Windows los botones los cambia guardian.exe; si no está, lo hace la propia aplicación
+  async raton(o){app.zurdoJS=!!o.zurdo&&this.so!=='win32';if(this.so!=='win32')return window.escritorio?.raton?.(o);const hecho=await window.escritorio.raton(o).catch(()=>false);app.zurdoJS=!!o.zurdo&&!hecho},
+  // Avisa de que se abre una ventana del sistema (elegir archivo, imprimir) para no quitarle el sitio
+  dialogo(){window.escritorio?.dialogo?.()},
+  /* Escribe un archivo por trozos: así una copia de cientos de dibujos no llena la memoria */
+  async archivo(nombre){const E=window.escritorio,A=window.Android;if(E?.copia){await E.copia('abrir',nombre);return{trozo:t=>E.copia('trozo',t),fin:()=>E.copia('cerrar')}}
+    if(A?.copiaAbrir){if(!A.copiaAbrir(nombre))throw new Error('archivo');return{trozo:async t=>{for(let i=0;i<t.length;i+=5e5)if(!A.copiaTrozo(t.slice(i,i+5e5)))throw new Error('archivo')},fin:async()=>A.copiaCerrar()}}
+    const L=[];return{trozo:async t=>{L.push(new Blob([t]))},fin:async()=>{const u=URL.createObjectURL(new Blob(L)),a=h('a',{href:u,download:nombre});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);return'Descargas'}}},
   async bajarUrl(u){if(window.escritorio)return window.escritorio.bajarImagen(u);
     if(window.Android)return new Promise((ok,no)=>{const k='cb'+uid();window[k]=r=>{delete window[k];r&&r.startsWith('data:')?ok(r):no(new Error(r||'red'))};window.Android.bajarImagen(u,k)});
     const r=await fetch(u);if(!r.ok)throw new Error('red');return blobData(await r.blob())},
   async guardar(nombre,dataUrl){if(window.escritorio)return window.escritorio.guardar(nombre,dataUrl);if(window.Android)return window.Android.guardar(nombre,dataUrl);
     const a=h('a',{href:dataUrl,download:nombre});document.body.append(a);a.click();a.remove();return'Descargas'}};
 export const blobData=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(b)});
-export const cBlob=c=>new Promise(ok=>c.toBlob(ok,'image/png'));
+export const cBlob=c=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('memoria')),'image/png'));
 
 /* ---------- Avisos y ventanas ---------- */
 export function toast(t,icon='sparkle'){const e=h('div',{class:'toast',role:'status'},ico(icon),t);$('#toasts').append(e);setTimeout(()=>e.classList.add('fuera'),2600);setTimeout(()=>e.remove(),3000)}
 export function modal(titulo,cuerpo,{cls='',cerrar=true,alCerrar}={}){
   const fin=()=>{w.remove();document.removeEventListener('keydown',esc,true);alCerrar?.()};
   const esc=e=>{if(e.key==='Escape'&&cerrar&&w===[...document.querySelectorAll('.velo')].pop()){e.stopPropagation();fin()}};
-  const w=h('div',{class:'velo',onpointerdown:e=>{if(e.target===w&&cerrar)fin()}},h('section',{class:'modal '+cls,role:'dialog','aria-modal':'true','aria-label':titulo},h('header',{},h('h2',{},titulo),cerrar?btn('x','Cerrar',fin,'redondo'):null),h('div',{class:'cuerpo'},cuerpo)));
+  const nace=Date.now(); // muchos niños hacen doble clic en todo: el segundo no debe cerrar la ventana recién abierta
+  const w=h('div',{class:'velo',onpointerdown:e=>{if(e.target===w&&cerrar&&Date.now()-nace>600)fin()}},h('section',{class:'modal '+cls,role:'dialog','aria-modal':'true','aria-label':titulo},h('header',{},h('h2',{},titulo),cerrar?btn('x','Cerrar',fin,'redondo'):null),h('div',{class:'cuerpo'},cuerpo)));
   document.addEventListener('keydown',esc,true);document.body.append(w);return{el:w,cerrar:fin}}
 export function confirmar(t,si='Sí',no='No'){return new Promise(ok=>{let r=false;const m=modal(t,h('div',{class:'fila centro'},btn('check',si,()=>{r=true;m.cerrar()},'verde grande'),btn('x',no,()=>m.cerrar(),'grande')),{cls:'chico',alCerrar:()=>ok(r)});say(t)})}
 export function confeti(n=70){const c=h('div',{class:'confeti'});for(let i=0;i<n;i++)c.append(h('i',{style:{left:rnd(100)+'%',background:hsv2hex(rnd(360),.75,1),'animation-delay':rnd(.6)+'s','animation-duration':rnd(1.6,3)+'s',transform:`rotate(${rnd(360)}deg)`}}));document.body.append(c);setTimeout(()=>c.remove(),3800)}

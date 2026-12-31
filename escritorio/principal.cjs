@@ -3,13 +3,16 @@ const { app, BrowserWindow, ipcMain, protocol, net, screen, powerSaveBlocker, gl
 const path = require('path'), fs = require('fs'), { spawn, execFile } = require('child_process'), { pathToFileURL } = require('url');
 const PRUEBA = !!process.env.CAMALAPIZ_PRUEBA; // solo cambia dónde se guardan los datos durante las pruebas
 if (PRUEBA) app.setPath('userData', process.env.CAMALAPIZ_PRUEBA);
-let win, tapas = [], permitido = false, guardian = null;
+let dialogo = 0; // mientras se elige un archivo o se imprime, la ventana no reclama el sitio
+let win, copia = null, tapas = [], permitido = false, guardian = null;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => win?.focus());
 app.setAppUserModelId('com.dempostudio87.camalapiz');
 protocol.registerSchemesAsPrivileged([{ scheme: 'camalapiz', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 app.commandLine.appendSwitch('disable-pinch');
+app.commandLine.appendSwitch('disable-component-update');
+app.commandLine.appendSwitch('disable-background-networking');
 app.commandLine.appendSwitch('overscroll-history-navigation', '0');
 
 /* En Windows, guardian.exe bloquea la tecla Windows, Alt+Tab, etc. y ajusta el ratón. */
@@ -27,7 +30,7 @@ const orden = t => { try { guardian?.stdin.write(t + '\n'); } catch {} };
 let raton = null;
 function aplicaRaton(o) {
   raton = { zurdo: !!o.zurdo, velocidad: Math.min(20, Math.max(1, Math.round(+o.velocidad) || 10)) };
-  if (process.platform === 'win32') { orden('zurdo ' + (raton.zurdo ? 1 : 0)); orden('velocidad ' + raton.velocidad); }
+  if (process.platform === 'win32') { orden('zurdo ' + (raton.zurdo ? 1 : 0)); orden('velocidad ' + raton.velocidad); return !!guardian; }
   else if (process.platform === 'linux') linuxRaton((raton.velocidad - 10) / 10);
 }
 function linuxRaton(v) {
@@ -40,7 +43,8 @@ function crearVentana() {
     webPreferences: { preload: path.join(__dirname, 'puente.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: !app.isPackaged, spellcheck: false } });
   win.setMenu(null); win.setAlwaysOnTop(true, 'screen-saver'); win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
   win.on('close', e => { if (!permitido) e.preventDefault(); });
-  win.on('blur', () => { if (!permitido) setTimeout(() => { if (!permitido && !win.isDestroyed()) { win.show(); win.focus(); win.moveTop(); } }, 60); });
+  win.on('focus', () => { dialogo = 0; });
+  win.on('blur', () => { if (!permitido) setTimeout(() => { if (!permitido && Date.now() > dialogo && !win.isDestroyed()) { win.show(); win.focus(); win.moveTop(); } }, 60); });
   win.on('minimize', () => { if (!permitido) win.restore(); });
   win.on('leave-full-screen', () => { if (!permitido) { win.setKiosk(true); win.setFullScreen(true); } });
   const wc = win.webContents;
@@ -50,7 +54,7 @@ function crearVentana() {
   });
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('will-navigate', (e, u) => { if (!u.startsWith('camalapiz://app/')) e.preventDefault(); });
-  wc.on('render-process-gone', () => { if (!permitido) wc.reload(); });
+  wc.on('render-process-gone', () => { if (!permitido) setTimeout(() => { if (!permitido && !win.isDestroyed()) wc.reload(); }, 600); });
   wc.on('unresponsive', () => { if (!permitido) wc.forcefullyCrashRenderer(); });
   win.once('ready-to-show', () => { win.show(); win.focus(); });
   win.loadURL('camalapiz://app/index.html');
@@ -73,6 +77,14 @@ maneja('guardar', async (nombre, url) => {
   const dir = path.join(app.getPath('pictures'), 'Camalapiz'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, path.basename(nombre).replace(/[^\w.-]/g, '_')), Buffer.from(m[1], 'base64')); return 'Imágenes/Camalapiz';
 });
+maneja('dialogo', () => { dialogo = Date.now() + 180000; });
+// Copia de seguridad por trozos. Se escribe con otro nombre y solo al final ocupa su sitio: nunca queda una copia a medias.
+maneja('copia', async (op, t) => {
+  if (op === 'abrir') { const dir = path.join(app.getPath('documents'), 'Camalapiz'); fs.mkdirSync(dir, { recursive: true }); if (copia) fs.closeSync(copia.fd); const f = path.join(dir, path.basename(String(t)).replace(/[^\w.-]/g, '_')); copia = { f, fd: fs.openSync(f + '.parte', 'w') }; return; }
+  if (!copia) throw new Error('copia');
+  if (op === 'trozo') { fs.writeSync(copia.fd, String(t)); return; }
+  fs.closeSync(copia.fd); fs.renameSync(copia.f + '.parte', copia.f); copia = null; return 'Documentos/Camalapiz';
+});
 maneja('bajarImagen', async u => {
   const d = new URL(u); if (!/^https?:$/.test(d.protocol)) throw new Error('dirección');
   const r = await net.fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('red');
@@ -83,6 +95,8 @@ maneja('bajarImagen', async u => {
 app.whenReady().then(() => {
   const raiz = path.join(__dirname, 'app');
   protocol.handle('camalapiz', q => { const f = path.normalize(path.join(raiz, decodeURIComponent(new URL(q.url).pathname))); if (!f.startsWith(raiz + path.sep)) return new Response('', { status: 403 }); return net.fetch(pathToFileURL(f).toString()); });
+  // Ni diccionarios ni nada que el navegador interno quiera bajar por su cuenta
+  session.defaultSession.setSpellCheckerLanguages([]);
   session.defaultSession.setSpellCheckerEnabled(false);
   session.defaultSession.setPermissionRequestHandler((w, p, ok) => ok(['fullscreen', 'clipboard-read', 'clipboard-sanitized-write'].includes(p)));
   crearVentana(); taparPantallas(); arrancaGuardian(); powerSaveBlocker.start('prevent-display-sleep');
